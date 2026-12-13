@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101216">
+<title>Upload Your Receipt</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}:root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#101216;color:#f3f4f6}body{margin:0;min-height:100vh;padding:clamp(16px,5vw,40px);background:radial-gradient(circle at 15% 0,#1b2939 0,transparent 35rem),#101216}main{width:min(100%,640px);margin:0 auto}h1{font-size:clamp(25px,5vw,34px);letter-spacing:-.04em;margin:0 0 22px;font-weight:700}h2{font-size:21px;margin:0 0 18px}.panel{background:#191c22;border:1px solid #333842;border-radius:18px;padding:clamp(18px,4vw,26px);margin-bottom:16px;box-shadow:0 18px 50px #0003}.actions{display:flex;gap:12px;flex-wrap:wrap}button{font:inherit;font-weight:650;min-height:50px;border-radius:11px;border:1px solid #48515e;color:#f3f4f6;background:#252b35;padding:12px 18px;cursor:pointer;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:9px}button:hover{background:#343c49}button:focus-visible,input:focus-visible{outline:3px solid #9cc9ff;outline-offset:3px}button:disabled{opacity:.55;cursor:not-allowed}.choice{flex:1;min-width:135px}.primary{width:100%;background:#a9d0ff;color:#111827;border:0;margin-top:18px}.primary:hover{background:#c4dfff}.field{display:grid;gap:7px;margin-bottom:14px}label{color:#b9c2d1;font-size:13px;font-weight:650}input:not([type=file]){min-width:0;width:100%;background:#101216;color:#f3f4f6;border:1px solid #414955;border-radius:10px;padding:12px;font:inherit;min-height:48px}input[readonly]{background:#171d27;border-color:#354253;color:#e4ebf5;cursor:default}#notice{font-size:13px;line-height:1.5;color:#b9c2d1;margin:14px 0 0;white-space:pre-wrap}.error{color:#ffaaa5!important}.success{color:#9de8bb!important}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.modal-backdrop{position:fixed;inset:0;background:#05080dcc;display:grid;place-items:center;padding:20px;z-index:100}#waitModal{z-index:200}.wait-card,.subscription-card{width:min(100%,330px);background:#1b2029;border:1px solid #465163;border-radius:18px;padding:25px;text-align:center;box-shadow:0 24px 80px #0009}.wait-card p{margin:14px 0 0;color:#c5cedb;font-weight:600}.spinner{width:44px;height:44px;border:4px solid #455164;border-top-color:#a9d0ff;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto}@keyframes spin{to{transform:rotate(360deg)}}.subscription-card{text-align:left}.subscription-card h2{margin-bottom:8px}.subscription-card p{font-size:13px;color:#aeb9c9;margin:0 0 18px}.modal-actions{display:flex;gap:10px;margin-top:15px}.modal-actions button{flex:1}.secondary{background:#252b35}.modal-actions .primary{margin:0}.statusline{min-height:20px;font-size:13px;margin-top:12px;color:#b9c2d1}@media(max-width:420px){.panel{padding:17px}.actions{gap:9px}.choice{min-width:115px;padding:11px 12px}}
+</style>
+</head>
+<body>
+<main>
+  <section class="panel">
+    <h1>Upload Your Receipt</h1>
+    <div class="actions">
+      <button id="camera" class="choice" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg>Camera</button>
+      <button id="choose" class="choice" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>Choose File</button>
+    </div>
+    <input id="cameraFile" type="file" accept="image/*" capture="environment" aria-label="Take receipt photo" hidden>
+    <input id="chooseFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" aria-label="Choose receipt file" hidden>
+    <p id="notice" role="status" aria-live="polite" hidden></p>
+  </section>
+
+  <section id="details" class="panel" hidden>
+    <h2>Details</h2>
+    <div id="fields"></div>
+  </section>
+
+  <section id="uploadAction" class="panel" hidden>
+    <button id="saveUpload" class="primary" type="button">Save &amp; Upload</button>
+  </section>
+</main>
+
+<div id="waitModal" class="modal-backdrop" role="alert" aria-live="assertive" hidden>
+  <div class="wait-card"><div class="spinner" aria-hidden="true"></div><p>Please wait a moment</p></div>
+</div>
+
+<div id="subscriptionModal" class="modal-backdrop" hidden>
+  <section class="subscription-card" role="dialog" aria-modal="true" aria-labelledby="subscriptionTitle">
+    <h2 id="subscriptionTitle">Your Subscription ID</h2>
+    <p>Enter your subscription ID to complete the receipt upload.</p>
+    <form id="subscriptionForm">
+      <div class="field"><label for="subscriptionId">Your Subscription ID</label><input id="subscriptionId" name="subscriptionId" type="text" maxlength="100" autocomplete="off" placeholder="Enter your subscription ID" required></div>
+      <div class="modal-actions"><button id="cancelSubscription" class="secondary" type="button">Cancel</button><button id="confirmUpload" class="primary" type="submit">Save</button></div>
+      <div id="saveError" class="statusline error" role="alert" hidden></div>
+    </form>
+  </section>
+</div>
+
+<script>
+'use strict';
+const SUPABASE_URL='https://oixjvttckvqeygejstne.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY='sb_publishable_pQasnd0kV_Wf1CatnM7FUg_dvbBpgPU';
+const BUCKET='receipt-files';
+const supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+const fields=[['sender','Sender Name'],['receiver','Receiver Name'],['account','Receiver Account Number'],['amount','Transaction Amount'],['date','Transaction Date & Time'],['reference','Transaction ID']];
+const $=id=>document.getElementById(id);
+let selectedFile=null, scannedDetails=null, busy=false, scanFinished=false, workerPromise=null, progressCallback=()=>{};
+
+// Keep the current upload attempt in memory only, so a failed database save can be retried.
+let pendingUpload=null;
+function makeUUID(){
+ if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();
+ const bytes=globalThis.crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+ const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
+}
+function showSaveError(message=''){
+ const el=$('saveError');el.textContent=message;el.hidden=!message;
+}
+async function addRecord(record){
+ const safeName=(record.fileName||'receipt').replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100);
+ const filePath='uploads/'+record.id+'-'+safeName;
+ if(!pendingUpload.fileUploaded){
+  const uploadResult=await supabaseClient.storage.from(BUCKET).upload(filePath,record.file,{
+   cacheControl:'0',upsert:false,contentType:record.fileType
+  });
+  if(uploadResult.error)throw new Error('Storage upload failed: '+uploadResult.error.message);
+  pendingUpload.fileUploaded=true;
+ }
+ const details=record.details||{};
+ const row={
+  id:record.id,
+  subscription_id:record.subscriptionId,
+  sender_name:details.sender||'',
+  receiver_name:details.receiver||'',
+  receiver_account_number:details.account||'',
+  transaction_amount:details.amount||'',
+  transaction_date_time:details.date||'',
+  transaction_id:details.reference||'',
+  file_path:filePath,
+  file_name:record.fileName,
+  file_type:record.fileType
+ };
+ const insertResult=await supabaseClient.from('receipt_submissions').insert(row);
+ if(insertResult.error)throw new Error('Database save failed: '+insertResult.error.message+(insertResult.error.code?' ('+insertResult.error.code+')':''));
+}
+function showNotice(message='',kind=''){const el=$('notice');el.textContent=message;el.className=kind;el.hidden=!message}
+function hasCompleteScan(){return !!scannedDetails&&fields.every(([key])=>String(scannedDetails[key]||'').trim()!=='')}
+function showWait(show){$('waitModal').hidden=!show;busy=show;$('camera').disabled=show;$('choose').disabled=show;$('saveUpload').disabled=show||!scanFinished}
+function normalizeLines(raw){return raw.replace(/\r/g,'').replace(/[’‘]/g,"'").split('\n').map(s=>s.trim()).filter(Boolean)}
+function extractDetails(raw){
+ const lines=normalizeLines(raw);
+ const boundary=/^(?:transaction\s+(?:amount|date(?:\s*&\s*time)?|id|status|reference)|charges\s*&\s*fee|remarks|sender(?:'s)?\s+(?:name|bank|a\s*\/?\s*c\s+details)|beneficiary\s+(?:name|bank|a\s*\/?\s*c\s+details)|receiver\s+(?:name|bank)|account\s+(?:number|no\.?))\s*(?::|$)/i;
+ function pick(source,patterns){for(const pattern of patterns){for(let i=0;i<source.length;i++){const match=source[i].match(pattern);if(!match)continue;let value=(match[1]||'').trim().replace(/^[:=|\-]+\s*/,'');if(!value&&i+1<source.length&&!boundary.test(source[i+1]))value=source[i+1].replace(/^[:=|]+\s*/,'').trim();if(value&&!boundary.test(value))return value}}return ''}
+ function section(start,end){const i=lines.findIndex(line=>start.test(line));if(i<0)return [];const j=lines.findIndex((line,k)=>k>i&&end.test(line));return lines.slice(i+1,j<0?lines.length:j)}
+ const receiverSection=section(/^(?:beneficiary|receiver|recipient|payee)\s+(?:a\s*\/?\s*c|account)?\s*details\s*:?$/i,/^(?:sender|transaction)\s+.*details|^this is|^printed on/i);
+ const sender=pick(lines,[/^sender(?:'s)?\s*name\s*[:=]?\s*(.*)$/i,/^(?:payer|remitter|from)\s*name\s*[:=]?\s*(.*)$/i]);
+ const receiver=pick(lines,[/^(?:beneficiary|receiver|recipient|payee)(?:'s)?\s*name\s*[:=]?\s*(.*)$/i]);
+ const accountRaw=pick(lines,[/^(?:beneficiary|receiver|recipient|payee)(?:'s)?\s*(?:account|a\s*\/?\s*c)\s*(?:number|no\.?)\s*[:=]?\s*(.*)$/i])||pick(receiverSection,[/^account\s*(?:number|no\.?)\s*[:=]?\s*(.*)$/i,/^a\s*\/?\s*c\s*(?:number|no\.?)\s*[:=]?\s*(.*)$/i]);
+ const accountMatch=accountRaw.match(/(?:\d[ \-]?){5,24}\d|[*xX]{2,}\d{2,}/);const account=accountMatch?accountMatch[0].replace(/[ \-]/g,''):'';
+ const amountRaw=pick(lines,[/^transaction\s*amount\s*[:=]?\s*(.*)$/i,/^(?:transfer|payment|total)\s*amount\s*[:=]?\s*(.*)$/i,/^amount\s*[:=]?\s*(.*)$/i]);const amountMatch=amountRaw.match(/(?:(?:LKR|Rs\.?|USD|EUR|GBP|INR)\s*)?\d[\d,]*(?:\.\d{1,2})?/i);const amount=amountMatch?amountMatch[0].trim():'';
+ const date=pick(lines,[/^transaction\s*date\s*(?:&|and)?\s*(?:time)?\s*[:=]?\s*(.*)$/i,/^(?:payment|transfer)\s*date(?:\s*(?:&|and)\s*time)?\s*[:=]?\s*(.*)$/i,/^date\s*(?:&\s*time)?\s*[:=]?\s*(.*)$/i]);
+ const refRaw=pick(lines,[/^transaction\s*(?:id|reference(?:\s*(?:number|no\.?))?|number|no\.?)\s*[:=]?\s*(.*)$/i,/^(?:payment\s*)?reference\s*(?:number|no\.?|id)?\s*[:=]?\s*(.*)$/i]);const reference=/^[A-Za-z0-9][A-Za-z0-9 /_.-]{3,79}$/.test(refRaw)&&/\d/.test(refRaw)?refRaw:'';
+ return {sender,receiver,account,amount,date,reference};
+}
+async function loadScript(url){return new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=url;script.onload=resolve;script.onerror=()=>{script.remove();reject(new Error('Photo scanner could not load. Check your internet connection.'))};document.head.append(script)})}
+async function getWorker(){if(!workerPromise){workerPromise=(async()=>{if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');return Tesseract.createWorker('eng',1,{cacheMethod:'none',workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0',logger:m=>{if(m.status==='recognizing text')progressCallback(Math.round(m.progress*100))}})})().catch(error=>{workerPromise=null;throw error})}return workerPromise}
+async function recognize(image,progress){progressCallback=progress;const worker=await getWorker();const result=await worker.recognize(image);return result.data.text||''}
+async function readPhoto(file,progress){const url=URL.createObjectURL(file);try{const image=new Image();image.src=url;await image.decode();const scale=Math.min(2.5,2600/Math.max(image.width,image.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.filter='grayscale(1) contrast(1.15)';context.drawImage(image,0,0,canvas.width,canvas.height);const text=await recognize(canvas,progress);canvas.width=0;canvas.height=0;return text}finally{URL.revokeObjectURL(url)}}
+async function readPDF(file,progress){const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';const doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;const pages=[];try{for(let pageNo=1;pageNo<=doc.numPages;pageNo++){const page=await doc.getPage(pageNo);const content=await page.getTextContent();let lines=[],row=[],lastY=null;for(const item of content.items){if(!('str'in item))continue;const y=item.transform[5];if(lastY!==null&&Math.abs(y-lastY)>3&&row.length){lines.push(row.join(' '));row=[]}if(item.str.trim())row.push(item.str);lastY=y;if(item.hasEOL&&row.length){lines.push(row.join(' '));row=[];lastY=null}}if(row.length)lines.push(row.join(' '));let text=lines.join('\n');if(!text.replace(/\s/g,'')||text.replace(/\s/g,'').length<35){const viewport=page.getViewport({scale:2.4});const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;text=await recognize(canvas,progress);canvas.width=0;canvas.height=0}pages.push(text)}return pages.join('\n')}finally{await doc.destroy()}}
+function withTimeout(promise,ms){let timer;return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(new Error('Scan timed out.')),ms))]).finally(()=>clearTimeout(timer))}
+async function processFile(file){
+ if(!file||busy)return;
+ selectedFile=file;
+ pendingUpload=null;
+ scannedDetails=null;
+ scanFinished=false;
+ $('details').hidden=true;
+ $('uploadAction').hidden=true;
+ $('fields').querySelectorAll('input').forEach(input=>input.value='');
+ showNotice('');
+
+ const isPdf=file.type==='application/pdf'||/\.pdf$/i.test(file.name);
+ if(!isPdf&&!/^(image\/(jpeg|png|webp))$/i.test(file.type)&&!/\.(jpe?g|png|webp)$/i.test(file.name)){
+  selectedFile=null;
+  showNotice('Please choose a photo or PDF file.','error');
+  return
+ }
+
+ showWait(true);
+ try{
+  const progress=()=>{};
+  const text=await withTimeout(isPdf?readPDF(file,progress):readPhoto(file,progress),150000);
+  const extracted=extractDetails(text)||{};
+  scannedDetails=extracted;
+
+  const complete=fields.every(([key])=>String(extracted[key]||'').trim()!=='');
+  if(complete){
+   for(const [key] of fields)$(key).value=String(extracted[key]).trim();
+   $('details').hidden=false;
+  }else{
+   // Hide every extracted value from the customer if even one of the six is missing.
+   $('details').hidden=true;
+  }
+ }catch(error){
+  // Keep the original receipt so the customer can still submit it for admin manual review.
+  scannedDetails={};
+  $('details').hidden=true;
+ }finally{
+  // Save & Upload is available after the scan attempt, even when OCR detects no/partial details.
+  scanFinished=true;
+  $('uploadAction').hidden=false;
+  showWait(false);
+ }
+}
+function openSubscriptionPopup(){if(!$('subscriptionModal').hidden)return;$('subscriptionId').value='';showSaveError();$('subscriptionModal').hidden=false;$('subscriptionId').focus()}
+function closeSubscriptionPopup(){$('subscriptionModal').hidden=true}
+for(const [key,label] of fields){const wrapper=document.createElement('div');wrapper.className='field';const lab=document.createElement('label');lab.htmlFor=key;lab.textContent=label;const input=document.createElement('input');input.id=key;input.name=key;input.required=true;input.maxLength=200;input.autocomplete='off';input.readOnly=true;input.setAttribute('aria-readonly','true');if(key==='account')input.inputMode='numeric';wrapper.append(lab,input);$('fields').append(wrapper)}
+$('camera').addEventListener('click',()=>$('cameraFile').click());$('choose').addEventListener('click',()=>$('chooseFile').click());
+for(const inputId of ['cameraFile','chooseFile'])$(inputId).addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';processFile(file)});
+$('saveUpload').addEventListener('click',()=>{if(busy||!selectedFile||!scanFinished)return;openSubscriptionPopup()});
+$('cancelSubscription').addEventListener('click',closeSubscriptionPopup);
+$('subscriptionForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(busy||!selectedFile||!scanFinished)return;
+ const subscriptionId=$('subscriptionId').value.trim();
+ if(!subscriptionId){showSaveError('Please enter your subscription ID.');$('subscriptionId').focus();return}
+ showSaveError();
+ const details=Object.fromEntries(fields.map(([key])=>[key,String(scannedDetails?.[key]||'').trim()]));
+ const saveButton=$('confirmUpload');
+ saveButton.disabled=true;
+ $('cancelSubscription').disabled=true;
+ saveButton.textContent='Saving…';
+ showWait(true);
+ try{
+  if(!pendingUpload)pendingUpload={id:makeUUID(),fileUploaded:false};
+  const id=pendingUpload.id;
+  await addRecord({
+   id,
+   createdAt:Date.now(),
+   subscriptionId,
+   details,
+   file:selectedFile,
+   fileType:selectedFile.type||(/\.pdf$/i.test(selectedFile.name)?'application/pdf':'image/jpeg'),
+   fileName:selectedFile.name
+  });
+  selectedFile=null;
+  pendingUpload=null;
+  scannedDetails=null;
+  scanFinished=false;
+  $('fields').querySelectorAll('input').forEach(input=>input.value='');
+  $('details').hidden=true;
+  $('uploadAction').hidden=true;
+  closeSubscriptionPopup();
+  showNotice('Receipt uploaded successfully.','success');
+ }catch(error){
+  const message=error?.message||'Unknown upload error.';
+  showSaveError(message+' Please try again.');
+  showNotice(message,'error');
+ }finally{
+  showWait(false);
+  saveButton.disabled=false;
+  $('cancelSubscription').disabled=false;
+  saveButton.textContent='Save';
+ }
+});
+window.addEventListener('beforeunload',()=>{if(workerPromise)workerPromise.then(worker=>worker.terminate()).catch(()=>{})});
+</script>
+</body></html>
